@@ -193,12 +193,33 @@ async def search_index_tool(args: SearchIndexArgs) -> list[dict]:
 
         if args.format.lower() == 'csv':
             csv_result = convert_search_results_to_csv(result)
-            return [
+            content = [
                 {
                     'type': 'text',
                     'text': f'Search results from {args.index} (CSV format):\n{csv_result}',
                 }
             ]
+            # Keep warnings separate so the CSV can still be parsed as before.
+            warnings = []
+            if result.get('timed_out'):
+                warnings.append('Search timed out.')
+            shards = result.get('_shards') or {}
+            if shards.get('failed'):
+                count = str(shards['failed'])
+                if 'total' in shards:
+                    count += f' of {shards["total"]}'
+                warnings.append(f'Failed shards: {count}.')
+            # Recovering primaries can be missing from both successful and failed counts.
+            elif (
+                'successful' in shards
+                and 'total' in shards
+                and shards['successful'] < shards['total']
+            ):
+                warnings.append(f'Successful shards: {shards["successful"]} of {shards["total"]}.')
+            if warnings:
+                message = 'Warning: Results may be incomplete. ' + ' '.join(warnings)
+                content.append({'type': 'text', 'text': message})
+            return content
         else:
             formatted_result = format_json(result)
             return [
